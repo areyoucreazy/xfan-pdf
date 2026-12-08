@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f5bd7'/%3E%3Ctext x='16' y='23' font-size='19' font-family='sans-serif' font-weight='bold' fill='white' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
+<title>xfan-pdf · PDF 智能识别测试台</title>
+<style>
+  :root{
+    --bg:#f6f7f9;
+    --panel:#ffffff;
+    --ink:#1a1d21;
+    --ink-2:#5b6470;
+    --ink-3:#8b95a1;
+    --line:#e3e6ea;
+    --line-2:#eef0f3;
+    --accent:#2f5bd7;
+    --accent-soft:#eaf0ff;
+    --ok:#0f8a5f;
+    --ok-soft:#e6f5ef;
+    --warn:#b8860b;
+    --warn-soft:#fdf6e3;
+    --err:#c0392b;
+    --err-soft:#fdeceb;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+    --radius:10px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:32px 24px 72px}
+
+  header.top{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:24px}
+  .brand h1{margin:0;font-size:22px;letter-spacing:-.2px;font-weight:650}
+  .brand p{margin:6px 0 0;color:var(--ink-2);font-size:13px}
+  .brand code{font-family:var(--mono);background:var(--line-2);padding:1px 6px;border-radius:4px;font-size:12px}
+  .health{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-2);
+    border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:999px;white-space:nowrap}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--ink-3)}
+  .dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+
+  .grid{display:grid;grid-template-columns:340px 1fr;gap:20px;align-items:start}
+  @media (max-width:900px){.grid{grid-template-columns:1fr}}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}
+  .panel > .hd{padding:14px 16px;border-bottom:1px solid var(--line-2);font-weight:600;font-size:13px;letter-spacing:.02em}
+  .panel > .bd{padding:16px}
+
+  label{display:block;font-size:12px;color:var(--ink-2);margin:0 0 6px}
+  .field{margin-bottom:14px}
+  input[type=text],input[type=password],input[type=number],select{
+    width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;
+    font-size:13px;font-family:inherit;color:var(--ink);background:#fff;outline:none;transition:.15s}
+  input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  input[type=number]{font-family:var(--mono)}
+
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .switch{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:9px 11px;border:1px solid var(--line);border-radius:7px;cursor:pointer;user-select:none}
+  .switch:hover{background:#fafbfc}
+  .switch span{font-size:13px;color:var(--ink)}
+  .switch small{display:block;font-size:11px;color:var(--ink-3);font-weight:400}
+  .toggle{width:36px;height:20px;border-radius:999px;background:var(--line);position:relative;transition:.18s;flex:none}
+  .toggle::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+    background:#fff;transition:.18s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .switch.on .toggle{background:var(--accent)}
+  .switch.on .toggle::after{transform:translateX(16px)}
+
+  button{font-family:inherit;font-size:13px;cursor:pointer;border-radius:7px;transition:.15s}
+  .btn{padding:9px 14px;border:1px solid var(--line);background:#fff;color:var(--ink)}
+  .btn:hover:not(:disabled){border-color:var(--ink-3);background:#fafbfc}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff;width:100%;padding:10px;font-weight:550}
+  .btn-primary:hover:not(:disabled){background:#284ec0;border-color:#284ec0}
+  .btn-sm{padding:5px 10px;font-size:12px}
+  .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+
+  .samples{display:flex;flex-direction:column;gap:6px}
+  .sample{display:flex;justify-content:space-between;align-items:center;gap:8px;
+    padding:8px 10px;border:1px dashed var(--line);border-radius:7px;font-size:12px;color:var(--ink-2);cursor:pointer;background:#fcfcfd}
+  .sample:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+  .sample b{font-weight:500;color:var(--ink)}
+  .sample:hover b{color:var(--accent)}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:10px;margin-bottom:16px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 13px}
+  .stat .v{font-size:21px;font-weight:600;font-family:var(--mono);letter-spacing:-.5px}
+  .stat .k{font-size:11px;color:var(--ink-3);margin-top:2px}
+
+  .page{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);margin-bottom:12px;overflow:hidden}
+  .page > .hd{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line-2);background:#fcfcfd}
+  .page > .hd .no{font-family:var(--mono);font-size:12px;color:var(--ink-3);min-width:52px}
+  .page > .hd .ttl{font-weight:550;font-size:13px}
+  .page > .bd{padding:13px 14px}
+  .page pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);
+    font-size:12.5px;line-height:1.75;color:var(--ink);max-height:340px;overflow:auto}
+  .tag{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:500;white-space:nowrap}
+  .tag.text{background:var(--ok-soft);color:var(--ok)}
+  .tag.image{background:var(--warn-soft);color:var(--warn)}
+  .tag.mixed{background:var(--accent-soft);color:var(--accent)}
+  .tag.mark{background:var(--line-2);color:var(--ink-2)}
+  .err-box{background:var(--err-soft);color:var(--err);border:1px solid #f5d3d0;border-radius:7px;
+    padding:9px 11px;font-size:12.5px;font-family:var(--mono);word-break:break-word}
+  .spacer{flex:1}
+
+  .toast{position:fixed;right:22px;bottom:22px;background:var(--ink);color:#fff;padding:10px 15px;
+    border-radius:8px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.22);opacity:0;pointer-events:none;transition:.22s;z-index:99}
+  .toast.show{opacity:1;transform:translateY(-4px)}
+
+  .empty{color:var(--ink-3);font-size:13px;text-align:center;padding:56px 20px}
+  .empty .big{font-size:15px;color:var(--ink-2);margin-bottom:6px}
+
+  /* 进度条 */
+  .progress-wrap{margin-bottom:16px}
+  .pbar{height:6px;background:var(--line-2);border-radius:999px;overflow:hidden}
+  .pfill{height:100%;width:2%;background:var(--accent);border-radius:999px;transition:width .25s ease}
+  .ptext{font-size:12px;color:var(--ink-2);margin-top:7px;font-family:var(--mono)}
+  .note{font-size:11.5px;color:var(--ink-3);line-height:1.7;margin-top:12px;padding-top:12px;border-top:1px solid var(--line-2)}
+  .note b{color:var(--ink-2);font-weight:550}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.4);
+    border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:7px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .hidden{display:none !important}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="brand">
+      <h1>xfan-pdf · PDF 智能识别测试台</h1>
+      <p>按页判定 <code>原生文本</code> / <code>扫描图片</code> / <code>混合版式</code>，扫描页走 OCR + 大模型后处理</p>
+    </div>
+    <div class="health"><span class="dot" id="dot"></span><span id="healthText">连接中…</span></div>
+  </header>
+
+  <div class="grid">
+
+    <!-- 左：请求面板 -->
+    <div>
+      <div class="panel">
+        <div class="hd">请求参数</div>
+        <div class="bd">
+          <form id="reqForm" onsubmit="return false;">
+          <div class="field">
+            <label for="file">PDF 文件</label>
+            <input type="file" id="file" accept="application/pdf,.pdf">
+          </div>
+          <div class="field">
+            <label for="filePath">或 · 服务器本地路径</label>
+            <input type="text" id="filePath" placeholder="samples/01-text.pdf">
+          </div>
+          <div class="field">
+            <label for="password">解密密码（加密 PDF 才需要）</label>
+            <input type="password" id="password" autocomplete="off" placeholder="demo123">
+          </div>
+
+          <div class="field">
+            <div class="switch" id="llmSwitch">
+              <span>大模型后处理<small>OCR 纠错 / 版式还原</small></span>
+              <div class="toggle"></div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="minChars">阈值覆盖（留空用服务端配置）</label>
+            <div class="row2">
+              <input type="number" id="minChars" placeholder="minChars">
+              <input type="number" id="imageRatioThreshold" step="0.05" placeholder="图像占比">
+            </div>
+            <div style="height:8px"></div>
+            <input type="number" id="renderDpi" placeholder="DPI">
+          </div>
+
+          <button class="btn-primary" id="runBtn">开始识别</button>
+          <div class="btn-row">
+            <button class="btn btn-sm" id="fulltextBtn" type="button">只取全文</button>
+            <button class="btn btn-sm" id="copyBtn" type="button" disabled>复制全文</button>
+            <button class="btn btn-sm" id="dlBtn" type="button" disabled>下载 txt</button>
+          </div>
+
+          <div class="note">
+            <b>样例（点一下填到路径框）</b>
+            <div class="samples" style="margin-top:8px">
+              <div class="sample" data-path="samples/01-text.pdf"><b>01-text.pdf</b><span>原生文本 · 2 页</span></div>
+              <div class="sample" data-path="samples/02-scanned.pdf"><b>02-scanned.pdf</b><span>扫描件 · 1 页</span></div>
+              <div class="sample" data-path="samples/03-mixed.pdf"><b>03-mixed.pdf</b><span>混合版式 · 1 页</span></div>
+              <div class="sample" data-path="samples/04-encrypted.pdf"><b>04-encrypted.pdf</b><span>加密 · 密码 demo123</span></div>
+            </div>
+          </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右：结果 -->
+    <div>
+      <div id="statsWrap" class="stats hidden"></div>
+      <div class="panel">
+        <div class="hd">识别结果 <span id="meta" style="font-weight:400;color:var(--ink-3);font-size:12px"></span></div>
+        <div class="bd" id="result">
+          <div class="empty">
+            <div class="big">还没有结果</div>
+            左边选一个 PDF，点「开始识别」
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var API = "/api";
+  var $ = function(id){ return document.getElementById(id); };
+  var lastText = "";
+
+  function esc(s){
+    return String(s == null ? "" : s)
+      .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+      .replace(/"/g,"&quot;");
+  }
+  function toast(msg){
+    var t = $("toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function(){ t.classList.remove("show"); }, 1800);
+  }
+  function typeTag(t){
+    var map = { TEXT_BASED:"text", IMAGE_BASED:"image", MIXED:"mixed" };
+    var name = { TEXT_BASED:"原生文本页", IMAGE_BASED:"扫描图片页", MIXED:"混合版式页" };
+    return '<span class="tag '+(map[t]||"mark")+'">'+(name[t]||t)+'</span>';
+  }
+
+  // 开关
+  var llmOn = false;
+  $("llmSwitch").addEventListener("click", function(){
+    llmOn = !llmOn;
+    this.classList.toggle("on", llmOn);
+  });
+
+  // 样例
+  Array.prototype.forEach.call(document.querySelectorAll(".sample"), function(el){
+    el.addEventListener("click", function(){
+      $("filePath").value = el.getAttribute("data-path");
+      $("file").value = "";
+      toast("已填入 " + el.getAttribute("data-path"));
+    });
+  });
+
+  function buildForm(){
+    var fd = new FormData();
+    var f = $("file").files[0];
+    var path = $("filePath").value.trim();
+    if (f) { fd.append("file", f, f.name); }
+    else if (path) { fd.append("filePath", path); }
+    else { toast("请先选文件或填路径"); return null; }
+
+    var pwd = $("password").value;
+    if (pwd) fd.append("password", pwd);
+    fd.append("enableLlm", llmOn ? "true" : "false");
+    ["minChars","imageRatioThreshold","renderDpi"].forEach(function(k){
+      var v = $(k).value.trim();
+      if (v !== "") fd.append(k, v);
+    });
+    return fd;
+  }
+
+  function busy(on, label){
+    $("runBtn").disabled = on;
+    $("fulltextBtn").disabled = on;
+    $("runBtn").innerHTML = on ? '<span class="spin"></span>' + (label || "处理中…") : "开始识别";
+  }
+
+  // 客户端兜底超时：服务端要是卡死（远程 OCR 黑洞、线程池耗尽），
+  // 浏览器不会自己放弃，fetch 会一直挂着 —— 表现就是「点识别一直转圈」。
+  // AbortController 能让请求真正中断，按钮也能复位。
+  var TIMEOUT_MS = 300000;
+
+  function request(url, fd){
+    busy(true);
+    var ctrl = new AbortController();
+    var timer = setTimeout(function(){ ctrl.abort(); }, TIMEOUT_MS);
+    return fetch(API + url, { method:"POST", body: fd, signal: ctrl.signal })
+      .then(function(r){
+        return r.json().then(function(j){ return {status:r.status, body:j}; });
+      })
+      .then(function(res){
+        if (res.body && res.body.ok) return res.body.data;
+        throw new Error((res.body && res.body.message) || ("请求失败 HTTP " + res.status));
+      })
+      .catch(function(e){
+        if (e && e.name === "AbortError") {
+          throw new Error("请求超时（超过 " + Math.round(TIMEOUT_MS/1000) + " 秒），已中断");
+        }
+        throw e;
+      })
+      .finally(function(){
+        // 成功和失败都要复位 —— 放在这里就不会漏掉任何一条路径
+        clearTimeout(timer);
+        busy(false);
+      });
+  }
+
+  // ── 流式识别（带进度）──────────────────────────────────────────
+  // 用 fetch + ReadableStream 手动读 SSE，而不是用 EventSource：
+  // EventSource 只能发 GET，这里要 POST multipart。
+
+  function streamRequest(fd){
+    busy(true, "识别中…");
+    showProgress(0, "准备中…");
+
+    var ctrl = new AbortController();
+    var timer = setTimeout(function(){ ctrl.abort(); }, TIMEOUT_MS);
+
+    return fetch(API + "/pdf/recognize/stream", { method:"POST", body: fd, signal: ctrl.signal })
+      .then(function(r){
+        if (!r.ok) {
+          return r.text().then(function(txt){
+            throw new Error("请求失败 HTTP " + r.status + "：" + txt.slice(0, 200));
+          });
+        }
+        var reader = r.body.getReader();
+        var decoder = new TextDecoder("utf-8");
+        var buf = "";
+        var finalData = null;
+        var failed = null;
+
+        function pump(){
+          return reader.read().then(function(chunk){
+            if (chunk.done) return;
+            buf += decoder.decode(chunk.value, { stream:true });
+            // SSE 事件之间用空行分隔
+            var parts = buf.split("\n\n");
+            buf = parts.pop();
+            parts.forEach(function(block){
+              var ev = parseSse(block);
+              if (!ev) return;
+              if (ev.type === "progress") {
+                if (ev.page && ev.total) showProgress(ev.percent, "第 " + ev.page + "/" + ev.total + " 页 · " + (ev.stage || ""));
+                else if (ev.message) showProgress(null, ev.message);
+              } else if (ev.type === "result") {
+                finalData = ev.data;
+              } else if (ev.type === "error") {
+                failed = ev.message || "识别失败";
+              }
+            });
+            return pump();
+          });
+        }
+
+        return pump().then(function(){
+          if (failed) throw new Error(failed);
+          if (!finalData) throw new Error("识别未返回结果");
+          return finalData;
+        });
+      })
+      .catch(function(e){
+        if (e && e.name === "AbortError") {
+          throw new Error("请求超时（超过 " + Math.round(TIMEOUT_MS/1000) + " 秒），已中断");
+        }
+        throw e;
+      })
+      .finally(function(){
+        clearTimeout(timer);
+        busy(false);
+        hideProgress();
+      });
+  }
+
+  // 从一段 SSE 文本里取出 {type, ...} 事件负载
+  function parseSse(block){
+    var dataLines = [];
+    block.split("\n").forEach(function(line){
+      if (line.indexOf("data:") === 0) dataLines.push(line.slice(5).trim());
+    });
+    if (!dataLines.length) return null;
+    try { return JSON.parse(dataLines.join("\n")); }
+    catch(e){ return null; }
+  }
+
+  var progWrap = null;
+  function showProgress(percent, text){
+    if (!progWrap) {
+      progWrap = document.createElement("div");
+      progWrap.className = "progress-wrap";
+      progWrap.innerHTML = '<div class="pbar"><div class="pfill"></div></div>'
+        + '<div class="ptext"></div>';
+      $("statsWrap").parentNode.insertBefore(progWrap, $("statsWrap").nextSibling);
+    }
+    progWrap.classList.remove("hidden");
+    var fill = progWrap.querySelector(".pfill");
+    if (percent != null) fill.style.width = Math.max(2, percent) + "%";
+    progWrap.querySelector(".ptext").textContent = text || "";
+  }
+  function hideProgress(){
+    if (progWrap) progWrap.classList.add("hidden");
+  }
+
+  function renderStats(d){
+    var cards = [
+      ["总页数", d.totalPages], ["文本页", d.textBasedPages],
+      ["扫描页", d.imageBasedPages], ["混合页", d.mixedPages],
+      ["OCR 页", d.ocrPages], ["大模型页", d.llmPages],
+      ["耗时", d.elapsedMs + " ms"]
+    ];
+    $("statsWrap").innerHTML = cards.map(function(c){
+      return '<div class="stat"><div class="v">' + esc(c[1]) + '</div><div class="k">' + esc(c[0]) + '</div></div>';
+    }).join("");
+    $("statsWrap").classList.remove("hidden");
+    $("meta").textContent = "阈值：字符数 ≥ " + d.minChars + " · 图像占比 ≥ " + d.imageRatioThreshold
+      + " · DPI " + d.renderDpi + " · 策略 " + d.mode;
+  }
+
+  function renderPages(d){
+    $("result").innerHTML = d.pages.map(function(p){
+      var marks = "";
+      if (p.ocrUsed) marks += '<span class="tag mark">OCR</span>';
+      if (p.llmEnhanced) marks += '<span class="tag mark">大模型</span>';
+      var body = p.error
+        ? '<div class="err-box">' + esc(p.error) + '</div>'
+        : '<pre>' + esc(p.content || "（空）") + '</pre>';
+      return '<div class="page"><div class="hd">'
+        + '<span class="no">第 ' + p.pageNum + ' 页</span>'
+        + typeTag(p.pageType) + marks
+        + '</div><div class="bd">' + body + '</div></div>';
+    }).join("");
+  }
+
+  $("runBtn").addEventListener("click", function(){
+    var fd = buildForm();
+    if (!fd) return;
+    streamRequest(fd).then(function(d){
+      renderStats(d); renderPages(d);
+      lastText = d.fullText || "";
+      $("copyBtn").disabled = false;
+      $("dlBtn").disabled = false;
+    }).catch(function(e){
+      $("statsWrap").classList.add("hidden");
+      $("result").innerHTML = '<div class="empty"><div class="big">处理失败</div>' + esc(e.message) + '</div>';
+    });
+  });
+
+  $("fulltextBtn").addEventListener("click", function(){
+    var fd = buildForm();
+    if (!fd) return;
+    request("/pdf/fulltext", fd).then(function(d){
+      lastText = d.fullText || "";
+      $("copyBtn").disabled = false;
+      $("dlBtn").disabled = false;
+      $("statsWrap").classList.add("hidden");
+      $("meta").textContent = d.fileName + " · " + d.totalPages + " 页 · " + d.elapsedMs + " ms";
+      $("result").innerHTML = '<div class="page"><div class="bd"><pre>' + esc(lastText || "（空）") + '</pre></div></div>';
+    }).catch(function(e){
+      $("result").innerHTML = '<div class="empty"><div class="big">处理失败</div>' + esc(e.message) + '</div>';
+    });
+  });
+
+  $("copyBtn").addEventListener("click", function(){
+    navigator.clipboard.writeText(lastText).then(function(){ toast("已复制全文"); })
+      .catch(function(){ toast("复制失败，浏览器拒绝了剪贴板权限"); });
+  });
+
+  $("dlBtn").addEventListener("click", function(){
+    var blob = new Blob([lastText], {type:"text/plain;charset=utf-8"});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "pdf-text.txt";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast("已下载 pdf-text.txt");
+  });
+
+  // 健康检查：页面本身就是服务发出来的，能拿到就说明服务活着。
+  // 这里只做 GET —— 用 POST 探接口会打出 400 报错，看着像故障，其实是探法不对。
+  fetch(API + "/", {method:"GET"}).then(function(r){
+    setHealth(r.ok);
+  }).catch(function(){
+    setHealth(false);
+  });
+  function setHealth(on){
+    $("dot").classList.toggle("on", on);
+    $("healthText").textContent = on ? ("服务在线 · " + API) : "服务不可达";
+  }
+})();
+</script>
+</body>
+</html>

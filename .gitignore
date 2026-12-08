@@ -1,0 +1,31 @@
+# 编译产物
+target/
+*.class
+*.jar
+*.war
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# 本机密钥与本地配置（别提交）
+.env
+.env.*
+*.key
+*.pem
+application-local.yml
+
+# 本机 Claude Code 配置（含恢复点，本机专用）
+.claude/
+
+# 日志与临时文件
+*.log
+logs/
+tmp/
+.DS_Store

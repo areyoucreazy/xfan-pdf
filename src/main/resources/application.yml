@@ -1,0 +1,69 @@
+server:
+  port: 8082
+  servlet:
+    # 对外路径统一加 /api 前缀，实际接口是 /api/pdf/recognize
+    context-path: /api
+
+spring:
+  application:
+    name: xfan-pdf-demo
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 100MB
+  jackson:
+    default-property-inclusion: non_null
+
+# ==================== 识别参数 ====================
+pdf:
+  recognition:
+    # 单页有效字符数下限：低于它认为这页没有可用文字层
+    # 票据/表单可调到 15~20，书籍/论文可调到 50
+    min-chars: 30
+    # 整页大图面积占比下限：达到它认为这页是扫描页
+    image-ratio-threshold: 0.8
+    # 扫描页渲染成图片的 DPI，模糊件可调到 400
+    render-dpi: 300
+    # 页面处理策略：auto（双维度判定）/ text-first / ocr-first
+    mode: auto
+    # 是否默认开启大模型后处理，默认关闭，纯文本提取场景省算力
+    llm-enabled-by-default: false
+    # 单次识别的总时间预算（秒）。超时后停止处理剩余页，已识别内容照常返回。0 = 不限
+    total-timeout-seconds: 300
+
+# ==================== OCR ====================
+ocr:
+  # 切换项：private-私有化服务（生产默认）/ cloud-百度云端（Demo 验证）
+  type: ${OCR_TYPE:private}
+
+  # 私有化配置
+  private:
+    url: ${OCR_PRIVATE_URL:http://localhost:9000/api/recognize}
+    timeout-seconds: 30
+
+  # 云端配置
+  baidu:
+    api-key: ${BAIDU_OCR_API_KEY:}
+    secret-key: ${BAIDU_OCR_SECRET_KEY:}
+    endpoint: https://aip.baidubce.com
+    path: /rest/2.0/ocr/v1/accurate_basic
+
+# ==================== 大模型后处理 ====================
+llm:
+  # 全局总开关：false = 彻底不用大模型（请求参数 enableLlm 也不生效）
+  enabled: ${LLM_ENABLED:true}
+  provider: ${LLM_PROVIDER:minimax}
+  api-key: ${MINIMAX_API_KEY:${DEEPSEEK_API_KEY:}}
+  # 域名必须是 api.minimaxi.com —— api.minimax.io 会 401（invalid api key 2049）
+  base-url: ${MINIMAX_BASE_URL:https://api.minimaxi.com/v1}
+  chat-model: ${MINIMAX_MODEL:MiniMax-M3.1-Flash}
+  temperature: 0.3
+  max-tokens: 4096
+  timeout-seconds: 60
+  # MiniMax 的 reasoning 与 content 共享 max_tokens，不压低正文会为空
+  reasoning-effort: low
+
+logging:
+  level:
+    com.xfan.pdf: INFO
+    org.apache.pdfbox: WARN
