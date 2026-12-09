@@ -94,8 +94,32 @@ public class PrivateOcrService implements OcrService {
         if (response == null || response.trim().isEmpty()) {
             throw new OcrException("私有化 OCR 服务返回空内容 (" + url + ")");
         }
+        // 服务端出错时可能返回 {"error": "...", "detail": "..."} 而不是识别结果，
+        // 把它读出来才有排查价值 —— 否则只能看到一句「解析失败」。
+        String error = readErrorDetail(response);
+        if (error != null) {
+            throw new OcrException("私有化 OCR 服务返回错误 (" + url + "): " + error);
+        }
         log.debug("[OCR] 私有化识别完成，响应长度 {}", response.length());
         return OcrResultParser.parse(response);
+    }
+
+    /**
+     * 读出服务端返回的错误详情；不是错误响应则返回 null。
+     */
+    private String readErrorDetail(String response) {
+        try {
+            com.fasterxml.jackson.databind.JsonNode root =
+                    OcrResultParser.mapper().readTree(response);
+            if (root == null || !root.has("error")) {
+                return null;
+            }
+            String title = root.path("error").asText("");
+            String detail = root.path("detail").asText("");
+            return detail.isEmpty() ? title : title + " —— " + detail;
+        } catch (Exception e) {
+            return null;   // 不是 JSON 或者格式不对，交给解析器处理
+        }
     }
 
     /**

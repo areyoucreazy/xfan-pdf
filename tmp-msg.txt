@@ -1,46 +1,80 @@
-fix: 本地 OCR 接进来的两个问题（连接中断噪音 + 超时不够用）
+feat: 一键启动脚本 + 本地 OCR 部署文档 + 三个 bug 修复
 
-## 问题 1：HTTP/1.1 keep-alive 导致日志一片 10053
+## start.sh —— 一键启动
 
-服务日志刷满 `ConnectionAbortedError: [WinError 10053]`，
-而且客户端超时断开后连接被复用，排查时极具误导性。
+./start.sh              本地 RapidOCR + 大模型核验（推荐）
+./start.sh --mock       假 OCR，只验证链路，秒回
+./start.sh --no-ocr     不起 OCR
+./start.sh --port 8090  换端口
 
-原因：给 do_POST 设了 `protocol_version = "HTTP/1.1"` 开 keep-alive，
-但客户端（Java 侧）超时后会直接断开，服务端往半开连接写就抛 10053。
+脚本做四件事：找 JDK 17 → 没装依赖就装 → 起 OCR 服务 → 起应用 → 体检内存。
+Ctrl+C 干净退出，两个服务一起停。
 
-改法：
-- 去掉 HTTP/1.1，用默认的 HTTP/1.0，每次请求独立连接；
-- 发响应时显式带 `Connection: close`；
-- 捕获 BrokenPipeError / ConnectionAbortedError / ConnectionResetError，
-  当成「客户端超时断开」的正常情况，不再打堆栈。
+坑：PATH 上的 java 是 JDK 8，脚本会自己找 JDK 17，找不到就报错退出。
 
-## 问题 2：OCR 超时 30 秒不够，本地 OCR 直接熔断
+## 文档：docs/06-本地OCR部署.md
 
-15 页文档跑出 ocrPages=11、skipped=4（撞上 300 秒总预算）。
+用户反馈「本地 OCR 怎么启动、怎么使用，文档里缺失」—— 确实缺，
+之前只在产品使用说明的附录里提了几行。现在是完整一章：
+一分钟跑起来、工作原理、实测数据、DPI 影响、六个坑、云端 vs 本地对比、常见问题。
 
-原因两层：
-1. `ocr.private.timeout-seconds` 固定 30 秒。本地 RapidOCR 单页要 3.5~4 秒，
-   机器负载高时更慢 —— 而且我加的 `_infer_lock` 把推理串行化了，
-   并发请求会排队，排队时间也算进超时。
-2. 机器上同时跑着 chrome / qianwen / wpspdf，瞬时负载能把单页拖到 19 秒。
+README 快速开始也重写了，把三种 OCR 方案（本地/百度/内网）并列出来。
 
-改法：
-- 超时改成可配 `${OCR_PRIVATE_TIMEOUT:60}`（默认 60），用本地 OCR 建议 60~90；
-- 推理串行化（并发抢 CPU 反而更慢，而且排队时间算进超时）；
-- 文档里写清楚：本地 OCR 要调大超时。
+## 三个 bug
 
-## 另一个发现：单页 19 秒是机器瞬时负载，不是代码问题
+### 1. 服务端错误响应带中文，把服务端自己搞崩了
 
-同一个服务、同一个请求，单独跑 3.5 秒，系统繁忙时 19 秒。
-排查时如果只看一次测量就下结论，会误判成代码性能问题。
-定位办法：把同一段逻辑在「裸脚本」和「走 HTTP」两条路径上各测一遍 ——
-如果裸脚本快而 HTTP 慢，问题在服务层；如果两条都慢，是机器负载。
+现象：Java 侧看到「Unexpected end of file from server」，
+完全不知道出了什么事 —— 服务端日志里是 UnicodeEncodeError。
 
-## 实测（修完后，35 页文档）
+原因链（三层）：
+1. onnxruntime 报 bad allocation（内存不足）；
+2. catch 住后调 send_error(500, "识别失败: ...")，中文进了 HTTP 状态行；
+3. 状态行只能用 latin-1 编码 → 服务端再崩一次 → 响应一个字节都没发出去。
 
-- 本地 RapidOCR 端到端：70.8 秒，15 页全部真识别，0 跳过
-- 带核验（3 字段）：2/3 匹配，字段 1、2 匹配（含「中央民族大学」被
-  「中央民族大学 新闻与传播学院 清华大学 @新媒沈阳 团队」包含），
-  字段 3 正确判为未找到
+修法：
+- 状态行只放 ASCII，详细原因放 body，自己写响应（_send_json_error）；
+- Java 侧读懂服务端的 JSON 错误，读出「error + detail」；
+- Java 侧把 "Unexpected end of file" 翻译成人话
+  （「服务端在返回结果前中断了连接」）。
+
+### 2. 内存不足时整页直接失败
+
+onnxruntime 申请激活值内存失败就抛异常，整页内容全丢。
+改成自动降到 50% 分辨率重试一次 —— 大字仍然能认出来，比整页丢失强。
+
+### 3. 本地 OCR 慢的真正原因：不是 CPU 竞争，是内存换页
+
+现象：同一张图，机器闲时 3.5 秒，忙时 19 秒。但 CPU 使用率只有 14%。
+
+原因：Windows 提交内存接近上限时疯狂换页（page file），
+onnxruntime 推理要开几百 MB 激活值内存，一换页就是磁盘 IO。
+实测本机提交 33.67/36.22 GB（93%），剪映占 3.45 GB。
+
+佐证：同一页同一模型的推理耗时在 11~64 秒之间波动 6 倍。
+
+对策：
+- start.sh 启动时做内存体检，紧张就提示关应用 / 降 DPI；
+- 文档里写清楚「本地 OCR 单页 13~19 秒，机器紧张时更慢」。
+
+## 配置调整
+
+- ocr.private.timeout-seconds: 30 → 60（本地 OCR 单页要 13~19 秒，
+  排队时间也算进超时，30 秒会误触发熔断）
+- pdf.recognition.total-timeout-seconds: 300 → 600（本地 OCR 慢，
+  35 页文档最坏要 450 秒，300 秒会砍掉尾部几页）
+- 两个都支持环境变量覆盖：OCR_PRIVATE_TIMEOUT / PDF_TOTAL_TIMEOUT
+
+## 实测
+
+35 页文档端到端 441 秒，15 个扫描页全部真识别，0 跳过，
+全文 23198 字（不是 mock 的假文本）。
+
+DPI 影响实测（同一页）：
+  100 DPI → 11.2 秒 / 1141 字
+  150 DPI → 13.3 秒 / 1144 字
+  200 DPI → 16.0 秒 / 1140 字
+  300 DPI → 19.0 秒 / 1130 字
+降 DPI 只快 30% 且字数几乎不变 —— 耗时主要在逐行识别，不在分辨率。
 
 Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>

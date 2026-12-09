@@ -38,6 +38,40 @@ mvn dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 
 服务端口 `8082`，context-path `/api`。
 
+### 一键启动（推荐）
+
+```bash
+./start.sh                 # 本地 OCR + 大模型核验（自动装依赖、自动体检内存）
+./start.sh --mock          # 假 OCR，只验证链路，秒回
+./start.sh --no-ocr        # 不起 OCR（只有原生文本页能识别）
+./start.sh --port 8090     # 换端口
+```
+
+脚本会自动：找 JDK 17 → 装本地 OCR 依赖（没有的话）→ 起 OCR 服务 → 起应用 → 体检内存。
+
+### 接 OCR（扫描页要 OCR 才出文字）
+
+三选一：
+
+| 方案 | 步骤 | 说明 |
+|---|---|---|
+| **本地 RapidOCR** | `pip install --target .ocr-libs rapidocr_onnxruntime`<br>`PYTHONPATH=.ocr-libs python tools/rapid_ocr_server.py` | **不用注册、离线、免费**。278 MB，单页 13~19 秒 |
+| 百度云端 | `export OCR_TYPE=cloud`<br>`export BAIDU_OCR_API_KEY=... BAIDU_OCR_SECRET_KEY=...` | 免费 1000 次/月，单页 1~3 秒，精度更高 |
+| 内网私有化 | `export OCR_PRIVATE_URL=http://内网地址/api/recognize` | 生产用，契约见下 |
+
+本地 OCR 的完整说明（性能数据、六个坑、怎么调优）见 **`docs/06-本地OCR部署.md`**。
+
+### 接大模型（字段核验要用）
+
+```bash
+export MINIMAX_API_KEY=sk-cp-xxx
+```
+
+> ⚠️ `llm.base-url` 默认是 `https://api.minimaxi.com/v1`。
+> `api.minimax.io`（少个 i）会返回 401「invalid api key」—— 实际是域名错了。
+
+没配也能跑，只是字段核验会退化成「全文查找比对」（不依赖大模型）。
+
 ### 测试页面
 
 启动后直接打开 **http://localhost:8082/api/** —— 有一个零依赖的单文件测试台：
@@ -52,14 +86,6 @@ mvn dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 - 内置四个样例按钮，点一下就填进路径框
 
 页面是 `src/main/resources/static/index.html`，Spring Boot 直接发，不需要 npm、不需要构建。
-
-想连 OCR 一起验证，先起一个假 OCR 服务（只验证链路，不做真实识别）：
-
-```bash
-python tools/mock_ocr_server.py          # 监听 9000
-export OCR_TYPE=private
-export OCR_PRIVATE_URL=http://localhost:9000/api/recognize
-```
 
 ## 接口
 
@@ -246,21 +272,35 @@ POST {ocr.private.url}
 ```
 xfan-pdf/
 ├── pom.xml
+├── start.sh             一键启动（起本地 OCR + 应用 + 体检内存）
 ├── src/main/java/com/xfan/pdf/
 │   ├── XfanPdfApplication.java
 │   ├── controller/     PdfController、ApiExceptionHandler
-│   ├── service/        PdfRecognitionService（编排）、SseProgressListener
+│   ├── service/        PdfRecognitionService（编排）、MatchService（核验）、SseProgressListener
 │   │   ├── ocr/        OcrService + 私有化 / 百度两个实现
-│   │   └── llm/        LlmService + MiniMax 实现
+│   │   └── llm/        LlmService + MiniMax 实现、FieldExtractService（字段抽取）
 │   ├── common/         BoundedCall（业务层超时）、RemoteFailureClassifier、OcrException
-│   ├── util/           PdfLoader、PdfTypeDetector、ImageAreaScanner、PdfTextExtractor、PdfImageRenderer
+│   ├── util/           PdfLoader、PdfTypeDetector、ImageAreaScanner、PdfTextExtractor、PdfImageRenderer、TextNormalizer
 │   ├── config/         配置项
-│   ├── dto/            请求响应模型、ProgressEvent（SSE 事件）
+│   ├── dto/            请求响应模型、ProgressEvent（SSE 事件）、MatchField/MatchResult
 │   └── model/          PdfPageType、RecognizeMode
-├── src/test/java/      24 个用例，PDF 全部在内存里现造
+├── src/test/java/      42 个用例，PDF 全部在内存里现造
 ├── src/main/resources/static/index.html   测试页面（零依赖，Spring Boot 直接发）
-├── tools/              SamplePdfGenerator.java、mock_ocr_server.py、smoke_recognize.py、llm_probe.py、make-zip.py
-├── docs/               中文说明文档
+├── tools/
+│   ├── SamplePdfGenerator.java     生成演示样例
+│   ├── mock_ocr_server.py          假 OCR（只验证链路）
+│   ├── rapid_ocr_server.py         本地真 OCR（RapidOCR）
+│   ├── smoke_recognize.py          识别冒烟测试
+│   ├── smoke_match.py              核验冒烟测试
+│   ├── llm_probe.py / llm_smoke.py 大模型连通性 / 全链路
+│   └── make-zip.py                 打包发给别人
+├── docs/
+│   ├── 01-架构与实现说明.md        每个设计决定是怎么来的
+│   ├── 02-接口说明.md              接口契约
+│   ├── 03-踩坑清单.md              18 个坑（现象 → 原因 → 怎么办）
+│   ├── 04-落地方案.md              架构说明（本次新增）
+│   ├── 05-产品使用说明.md          产品说明（本次新增）
+│   └── 06-本地OCR部署.md           本地 OCR 部署（本次新增）
 └── samples/            演示用样例 PDF
 ```
 

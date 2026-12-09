@@ -72,9 +72,20 @@ public final class RemoteFailureClassifier {
             }
             current = current.getCause();
         }
-        if (throwable instanceof IOException) {
-            return "网络错误: " + throwable.getMessage();
+        // 服务端在发响应之前就把连接断了 —— 典型场景是服务端自己崩了
+        // （比如处理请求时抛异常，而错误处理本身又出错，一个字节都没发出来）。
+        // 「Unexpected end of file」对用户来说完全没意义，得说人话。
+        String message = throwable == null ? null : throwable.getMessage();
+        if (message != null && (message.contains("Unexpected end of file")
+                || message.contains("Premature end of Content-Length"))) {
+            return "服务端在返回结果前中断了连接（服务端可能崩了，看它的日志）";
         }
-        return throwable.getMessage() == null ? throwable.getClass().getSimpleName() : throwable.getMessage();
+        if (message != null && message.contains("Broken pipe")) {
+            return "服务端提前关闭了连接（可能是服务端处理超时）";
+        }
+        if (throwable instanceof IOException) {
+            return "网络错误: " + message;
+        }
+        return message == null ? throwable.getClass().getSimpleName() : message;
     }
 }

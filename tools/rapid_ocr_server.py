@@ -90,6 +90,15 @@ def extract_lines(result):
     return lines
 
 
+def _downscale(array, factor):
+    """按比例缩小图片（内存不够时的降级手段）。"""
+    import numpy as np
+    from PIL import Image
+    h, w = array.shape[0], array.shape[1]
+    small = Image.fromarray(array).resize((max(1, int(w * factor)), max(1, int(h * factor))))
+    return np.array(small)
+
+
 def box_to_rect(box):
     """四角点 → (x, y, width, height)。"""
     if not isinstance(box, (list, tuple)) or len(box) < 2:
@@ -119,17 +128,17 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw.decode("utf-8"))
             image_b64 = body.get("imageBase64", "")
         except Exception:
-            self.send_error(400, "请求体不是合法 JSON")
+            self._send_json_error(400, "Invalid JSON body", "请求体不是合法 JSON")
             return
 
         if not image_b64:
-            self.send_error(400, "缺少 imageBase64")
+            self._send_json_error(400, "Missing imageBase64", "缺少 imageBase64")
             return
 
         try:
             image_bytes = base64.b64decode(image_b64)
         except Exception:
-            self.send_error(400, "imageBase64 解码失败")
+            self._send_json_error(400, "Invalid base64", "imageBase64 解码失败")
             return
 
         t0 = time.time()
@@ -140,16 +149,39 @@ class Handler(BaseHTTPRequestHandler):
 
             image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
             array = np.array(image)
+            t_decode = time.time() - t0
             # 模型推理本身是线程安全的，但并发跑会互相抢 CPU 反而更慢，
             # 而且客户端超时是按「排队 + 推理」算的。所以串行化，一次只处理一张。
+            t_wait = time.time()
             with _infer_lock:
-                out = engine(array)
+                t_lock = time.time()
+                try:
+                    out = engine(array)
+                except Exception as e:
+                    # 内存不够时 onnxruntime 报 "bad allocation"，
+                    # 整页直接失败太浪费 —— 降到一半分辨率重试一次，
+                    # 大字仍然能认出来，比整页丢失强。
+                    if "bad allocation" in str(e).lower() or "memory" in str(e).lower():
+                        print("[rapid-ocr] 内存不足，降到 50% 分辨率重试", flush=True)
+                        small = _downscale(array, 0.5)
+                        out = engine(small)
+                        array = small
+                    else:
+                        raise
+                t_infer = time.time() - t_lock
         except Exception as e:
-            print("[rapid-ocr] 识别失败: %s" % e)
-            self.send_error(500, "识别失败: %s" % e)
+            print("[rapid-ocr] 识别失败: %s" % e, flush=True)
+            # 坑：send_error(code, message) 的 message 会被写进 HTTP 状态行，
+            # 而状态行只能用 latin-1 编码 —— 传中文会让服务端自己再崩一次，
+            # 结果响应根本没发出去，客户端只看到「连接被重置」，看不到真实原因。
+            # 所以状态行只放 ASCII，详细原因放 body。
+            self._send_json_error(500, "OCR inference failed", str(e))
             return
 
         elapsed = time.time() - t0
+        print("[rapid-ocr] 耗时分解：解码 %.2fs + 排队 %.2fs + 推理 %.2fs = %.2fs（%dx%d）"
+              % (t_decode, t_lock - t_wait, t_infer, elapsed,
+                 array.shape[1], array.shape[0]), flush=True)
         result = out[0] if isinstance(out, tuple) else out
         pairs = extract_lines(result)
 
@@ -176,10 +208,64 @@ class Handler(BaseHTTPRequestHandler):
             print("[rapid-ocr] 客户端已断开（超时或取消）")
 
         print("[rapid-ocr] 识别完成 %.2f 秒，%d 行，%d 字"
-              % (elapsed, len(lines), len(full_text)))
+              % (elapsed, len(lines), len(full_text)), flush=True)
 
     def log_message(self, fmt, *args):
         pass
+
+    def _send_json_error(self, status, title, detail):
+        """返回 JSON 错误。
+
+        不用 BaseHTTPRequestHandler.send_error()：它的 message 参数会被写进
+        HTTP 状态行，而状态行只能用 latin-1 编码 —— 传中文会让服务端自己抛
+        UnicodeEncodeError，结果响应一个字节都发不出去，客户端只看到
+        「Unexpected end of file」，完全不知道出了什么事。
+        """
+        payload = {"error": title, "detail": detail}
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        try:
+            self.send_response_only(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            pass
+        self.close_connection = True
+
+    def do_GET(self):
+        """自测端点：只测纯推理耗时，不走 HTTP body、不做 PNG 解码。
+
+        用来区分「模型推理本身慢」和「HTTP/解码路径慢」。
+        """
+        if self.path != "/api/selftest":
+            self.send_error(404)
+            return
+        try:
+            engine = get_engine()
+            import numpy as np
+
+            # 用一张有字的合成图，尺寸接近真实场景
+            img = np.zeros((2250, 3999, 3), dtype=np.uint8)
+            img[100:400, 100:2000] = 255   # 几块白色方块，够跑满检测流程
+
+            times = []
+            for _ in range(3):
+                t0 = time.time()
+                with _infer_lock:
+                    engine(img)
+                times.append(time.time() - t0)
+            payload = {"times": [round(t, 2) for t in times],
+                       "best": round(min(times), 2)}
+            data = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except Exception as e:
+            self.send_error(500, str(e))
 
 
 def main():
