@@ -46,6 +46,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 _engine = None
 _engine_lock = threading.Lock()
 
+# 推理串行锁：onnxruntime 的 Run 本身线程安全，但并发跑会互相抢 CPU，
+# 15 页并发时每页都要排队，实际比串行还慢，而且客户端的超时是按
+# 「排队 + 推理」算的，很容易超时。串行反而更快更稳。
+_infer_lock = threading.Lock()
+
 
 def get_engine():
     global _engine
@@ -100,7 +105,10 @@ def box_to_rect(box):
 
 
 class Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+    # 不要设 protocol_version = "HTTP/1.1"：
+    # 开了 keep-alive 后，客户端（Java）超时断开时会留下半开连接，
+    # 服务端 sendall 会抛 ConnectionAbortedError(10053)，日志一片噪音，
+    # 而且单次请求的连接会被复用，排查问题时很误导。用默认的 HTTP/1.0 更省心。
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
@@ -132,7 +140,10 @@ class Handler(BaseHTTPRequestHandler):
 
             image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
             array = np.array(image)
-            out = engine(array)
+            # 模型推理本身是线程安全的，但并发跑会互相抢 CPU 反而更慢，
+            # 而且客户端超时是按「排队 + 推理」算的。所以串行化，一次只处理一张。
+            with _infer_lock:
+                out = engine(array)
         except Exception as e:
             print("[rapid-ocr] 识别失败: %s" % e)
             self.send_error(500, "识别失败: %s" % e)
@@ -153,11 +164,16 @@ class Handler(BaseHTTPRequestHandler):
         payload = {"text": full_text, "lines": lines}
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            # 客户端超时断开了 —— 正常现象，不算错误
+            print("[rapid-ocr] 客户端已断开（超时或取消）")
 
         print("[rapid-ocr] 识别完成 %.2f 秒，%d 行，%d 字"
               % (elapsed, len(lines), len(full_text)))

@@ -1,0 +1,46 @@
+fix: 本地 OCR 接进来的两个问题（连接中断噪音 + 超时不够用）
+
+## 问题 1：HTTP/1.1 keep-alive 导致日志一片 10053
+
+服务日志刷满 `ConnectionAbortedError: [WinError 10053]`，
+而且客户端超时断开后连接被复用，排查时极具误导性。
+
+原因：给 do_POST 设了 `protocol_version = "HTTP/1.1"` 开 keep-alive，
+但客户端（Java 侧）超时后会直接断开，服务端往半开连接写就抛 10053。
+
+改法：
+- 去掉 HTTP/1.1，用默认的 HTTP/1.0，每次请求独立连接；
+- 发响应时显式带 `Connection: close`；
+- 捕获 BrokenPipeError / ConnectionAbortedError / ConnectionResetError，
+  当成「客户端超时断开」的正常情况，不再打堆栈。
+
+## 问题 2：OCR 超时 30 秒不够，本地 OCR 直接熔断
+
+15 页文档跑出 ocrPages=11、skipped=4（撞上 300 秒总预算）。
+
+原因两层：
+1. `ocr.private.timeout-seconds` 固定 30 秒。本地 RapidOCR 单页要 3.5~4 秒，
+   机器负载高时更慢 —— 而且我加的 `_infer_lock` 把推理串行化了，
+   并发请求会排队，排队时间也算进超时。
+2. 机器上同时跑着 chrome / qianwen / wpspdf，瞬时负载能把单页拖到 19 秒。
+
+改法：
+- 超时改成可配 `${OCR_PRIVATE_TIMEOUT:60}`（默认 60），用本地 OCR 建议 60~90；
+- 推理串行化（并发抢 CPU 反而更慢，而且排队时间算进超时）；
+- 文档里写清楚：本地 OCR 要调大超时。
+
+## 另一个发现：单页 19 秒是机器瞬时负载，不是代码问题
+
+同一个服务、同一个请求，单独跑 3.5 秒，系统繁忙时 19 秒。
+排查时如果只看一次测量就下结论，会误判成代码性能问题。
+定位办法：把同一段逻辑在「裸脚本」和「走 HTTP」两条路径上各测一遍 ——
+如果裸脚本快而 HTTP 慢，问题在服务层；如果两条都慢，是机器负载。
+
+## 实测（修完后，35 页文档）
+
+- 本地 RapidOCR 端到端：70.8 秒，15 页全部真识别，0 跳过
+- 带核验（3 字段）：2/3 匹配，字段 1、2 匹配（含「中央民族大学」被
+  「中央民族大学 新闻与传播学院 清华大学 @新媒沈阳 团队」包含），
+  字段 3 正确判为未找到
+
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>

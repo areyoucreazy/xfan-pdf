@@ -39,7 +39,12 @@ ocr:
   # 私有化配置
   private:
     url: ${OCR_PRIVATE_URL:http://localhost:9000/api/recognize}
-    timeout-seconds: 30
+    # 单次 OCR 调用超时。
+    # 云端 OCR 一般 1~3 秒，30 秒够用；
+    # 但本地 OCR（RapidOCR 纯 CPU）单页要 3.5~4 秒，
+    # 机器负载高时更慢 —— 调太小会误触发熔断，剩下的页全被跳过。
+    # 用本地 OCR 时建议调到 60~90。
+    timeout-seconds: ${OCR_PRIVATE_TIMEOUT:60}
 
   # 云端配置
   baidu:
