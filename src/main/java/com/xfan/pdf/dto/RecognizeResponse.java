@@ -54,6 +54,16 @@ public class RecognizeResponse {
     /** 因 OCR 不可达而跳过的页数。 */
     private int skippedPages;
 
+    /**
+     * 字段核验结果。
+     *
+     * <p>为空表示这次请求没要求核验（或者没填任何预期值）。</p>
+     */
+    private List<MatchResult> matchResults;
+
+    /** 核验整体是否通过（所有字段都匹配）。没有核验时为 true。 */
+    private boolean matchPassed = true;
+
     public String getFileName() {
         return fileName;
     }
@@ -188,5 +198,21 @@ public class RecognizeResponse {
 
     public void setSkippedPages(int skippedPages) {
         this.skippedPages = skippedPages;
+    }
+
+    public List<MatchResult> getMatchResults() {
+        return matchResults;
+    }
+
+    public void setMatchResults(List<MatchResult> matchResults) {
+        this.matchResults = matchResults == null ? new ArrayList<>() : matchResults;
+    }
+
+    public boolean isMatchPassed() {
+        return matchPassed;
+    }
+
+    public void setMatchPassed(boolean matchPassed) {
+        this.matchPassed = matchPassed;
     }
 }

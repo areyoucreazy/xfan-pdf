@@ -45,6 +45,7 @@ mvn dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 - 上传文件或填服务器路径都能提交
 - 密码、`enableLlm`、三个阈值都能在页面上改，阈值改动会当场反映到结果的「阈值」提示里
 - **实时进度**：识别过程中显示「第 8/35 页 · OCR 识别中」和百分比进度条
+- **字段核验**：填几个预期值（比如公司名称），识别完告诉你文档里的实际值是什么、对不对得上、在第几页
 - 结果按页展开：页面类型徽章（原生文本页 / 扫描图片页 / 混合版式页）、OCR 与大模型标记、失败原因
 - 统计条显示总页数 / 三类页数 / OCR 页数 / 大模型页数 / 耗时
 - 一键复制全文、下载 txt
@@ -79,6 +80,7 @@ export OCR_PRIVATE_URL=http://localhost:9000/api/recognize
 | `minChars` | 否 | 覆盖有效字符数阈值 |
 | `imageRatioThreshold` | 否 | 覆盖图像占比阈值 |
 | `renderDpi` | 否 | 覆盖渲染 DPI |
+| `matchFields` | 否 | 待核验字段，JSON 字符串 |
 
 ```bash
 curl -X POST http://localhost:8082/api/pdf/recognize \
@@ -86,7 +88,51 @@ curl -X POST http://localhost:8082/api/pdf/recognize \
 
 curl -X POST http://localhost:8082/api/pdf/recognize \
      -F "file=@samples/04-encrypted.pdf" -F "password=demo123"
+
+# 带字段核验
+curl -X POST http://localhost:8082/api/pdf/recognize \
+     -F "file=@samples/01-text.pdf" \
+     -F 'matchFields=[{"name":"公司名称","expected":"北京星尘科技有限公司"}]'
 ```
+
+## 字段核验
+
+除了把文字读出来，还能核对「文档里的这个字段，跟我预期的是不是同一个」。
+
+```json
+{
+  "matchPassed": false,
+  "matchResults": [
+    {
+      "field": "作者单位",
+      "expected": "清华大学",
+      "actual": "中央民族大学 新闻与传播学院",
+      "matched": false,
+      "mode": "LLM",
+      "pageNumber": 1,
+      "confidence": 0.96,
+      "reason": "第 1 页抽到的值是「中央民族大学 新闻与传播学院」，与预期的「清华大学」不一致（置信度 0.96）"
+    }
+  ]
+}
+```
+
+**关键在 `actual` 和 `pageNumber`** —— 只说「不匹配」没用，
+得告诉你文档里到底是什么、在第几页。
+
+判定走三条路径，能用好的用好的：
+
+| 路径 | 说明 |
+|---|---|
+| 大模型抽取比对 | 把全文一次丢给模型抽字段（1 次调用），能处理「简称 vs 全称」 |
+| 全文查找比对 | 归一化后在原文里找，不依赖大模型 |
+| 未核验 | 都没找到 |
+
+比对前会做归一化：去掉所有空白（含 OCR 的字间空格）、全角转半角。
+所以 `北 京 星 尘` 和 `北京星尘` 算同一个；
+但**差一个字不算**（「星尘科技」和「星尘信息科技」是两个主体，宁严勿松）。
+
+详细设计见 `docs/04-落地方案.md` §4。
 
 返回：
 

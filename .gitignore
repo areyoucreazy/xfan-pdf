@@ -4,6 +4,10 @@ target/
 *.jar
 *.war
 
+# 本地 OCR 依赖（几百 MB，不进仓库；装法见 docs/05-产品使用说明.md）
+.ocr-venv/
+.ocr-libs/
+
 # IDE
 .idea/
 *.iml

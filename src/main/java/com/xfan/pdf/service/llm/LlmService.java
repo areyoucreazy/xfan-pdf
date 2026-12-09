@@ -18,4 +18,18 @@ public interface LlmService {
      * @return 处理后的文本；失败返回 null
      */
     String polishOcrText(String rawText);
+
+    /**
+     * 按给定的提示词做一次「抽取」调用，返回模型的原始回答。
+     *
+     * <p>和 {@link #polishOcrText(String)} 分开是因为用途不同：
+     * 一个是「让文字通顺」，一个是「要结构化的答案」。
+     * 抽取的失败处理也不同 —— 调用方需要区分「没抽到」和「调用失败」，
+     * 所以这里返回 null 表示失败，由调用方决定降级策略。</p>
+     *
+     * @param systemPrompt 系统提示词
+     * @param userMessage  用户消息（要抽取的原文）
+     * @return 模型回答；失败返回 null
+     */
+    String extractField(String systemPrompt, String userMessage);
 }

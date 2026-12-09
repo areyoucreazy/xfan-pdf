@@ -3,6 +3,7 @@ package com.xfan.pdf.controller;
 import com.xfan.pdf.common.PdfRecognitionException;
 import com.xfan.pdf.dto.ApiResponse;
 import com.xfan.pdf.dto.FullTextResponse;
+import com.xfan.pdf.dto.MatchField;
 import com.xfan.pdf.dto.ProgressEvent;
 import com.xfan.pdf.dto.RecognizeRequest;
 import com.xfan.pdf.dto.RecognizeResponse;
@@ -21,6 +22,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
 
 /**
  * 对外接口。
@@ -57,9 +59,11 @@ public class PdfController {
             @RequestParam(value = "enableLlm", defaultValue = "false") boolean enableLlm,
             @RequestParam(value = "minChars", required = false) Integer minChars,
             @RequestParam(value = "imageRatioThreshold", required = false) Double imageRatioThreshold,
-            @RequestParam(value = "renderDpi", required = false) Integer renderDpi) throws IOException {
+            @RequestParam(value = "renderDpi", required = false) Integer renderDpi,
+            @RequestParam(value = "matchFields", required = false) String matchFields) throws IOException {
 
         RecognizeRequest request = buildRequest(password, enableLlm, minChars, imageRatioThreshold, renderDpi);
+        request.setMatchFields(parseMatchFields(matchFields));
 
         RecognizeResponse response;
         if (file != null && !file.isEmpty()) {
@@ -118,10 +122,12 @@ public class PdfController {
             @RequestParam(value = "enableLlm", defaultValue = "false") boolean enableLlm,
             @RequestParam(value = "minChars", required = false) Integer minChars,
             @RequestParam(value = "imageRatioThreshold", required = false) Double imageRatioThreshold,
-            @RequestParam(value = "renderDpi", required = false) Integer renderDpi) {
+            @RequestParam(value = "renderDpi", required = false) Integer renderDpi,
+            @RequestParam(value = "matchFields", required = false) String matchFields) {
 
         SseEmitter emitter = new SseEmitter(0L);   // 0 = 不设超时，靠识别侧的总预算兜底
         RecognizeRequest request = buildRequest(password, enableLlm, minChars, imageRatioThreshold, renderDpi);
+        request.setMatchFields(parseMatchFields(matchFields));
 
         // 识别放到独立线程：SSE 连接要能一直保持，识别不能占着请求线程
         Thread worker = new Thread(() -> {
@@ -166,5 +172,28 @@ public class PdfController {
         request.setImageRatioThreshold(imageRatioThreshold);
         request.setRenderDpi(renderDpi);
         return request;
+    }
+
+    /**
+     * 解析待核验字段。
+     *
+     * <p>表单里传的是 JSON 字符串（multipart 表单不方便传数组）：</p>
+     * <pre>[{"name":"公司名称","expected":"北京星尘科技有限公司"}]</pre>
+     *
+     * <p>解析失败不能把整个请求带崩 —— 核验是可选功能，
+     * 传错了就当没填，识别照常做。</p>
+     */
+    private List<MatchField> parseMatchFields(String json) {
+        if (StringUtils.isBlank(json)) {
+            return null;
+        }
+        try {
+            List<MatchField> fields = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readValue(json, new com.fasterxml.jackson.core.type.TypeReference<List<MatchField>>() {});
+            return (fields == null || fields.isEmpty()) ? null : fields;
+        } catch (Exception e) {
+            log.warn("[接口] matchFields 解析失败，本次不做核验: {}", e.getMessage());
+            return null;
+        }
     }
 }

@@ -134,6 +134,66 @@ public class MiniMaxLlmService implements LlmService {
         return message;
     }
 
+    @Override
+    public String extractField(String systemPrompt, String userMessage) {
+        if (!properties.isEnabled()) {
+            log.debug("[LLM] 全局开关关闭，跳过字段抽取");
+            return null;
+        }
+        if (StringUtils.isBlank(properties.getApiKey())) {
+            log.warn("[LLM] 未配置 API Key，跳过字段抽取");
+            return null;
+        }
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", properties.getChatModel());
+        body.put("temperature", properties.getTemperature());
+        body.put("max_tokens", properties.getMaxTokens());
+        if (StringUtils.isNotBlank(properties.getReasoningEffort())) {
+            body.put("reasoning_effort", properties.getReasoningEffort());
+        }
+        List<Map<String, String>> messages = new ArrayList<>();
+        messages.add(message("system", systemPrompt));
+        messages.add(message("user", userMessage));
+        body.put("messages", messages);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(properties.getApiKey());
+
+        byte[] payload;
+        try {
+            payload = OcrResultParser.mapper().writeValueAsBytes(body);
+        } catch (Exception e) {
+            log.warn("[LLM] 构造抽取请求失败: {}", e.getMessage());
+            return null;
+        }
+        headers.setContentLength(payload.length);
+
+        String url = StringUtils.removeEnd(properties.getBaseUrl(), "/") + "/chat/completions";
+        try {
+            String responseBody = BoundedCall.call("大模型抽取接口 (" + url + ")",
+                    properties.getTimeoutSeconds(), () -> {
+                        ResponseEntity<String> entity = restTemplate.exchange(
+                                url, org.springframework.http.HttpMethod.POST,
+                                new HttpEntity<>(payload, headers), String.class);
+                        return entity.getBody();
+                    });
+            String content = extractContent(responseBody);
+            if (StringUtils.isBlank(content)) {
+                log.warn("[LLM] 抽取返回正文为空，按失败处理");
+                return null;
+            }
+            return content.trim();
+        } catch (RestClientException e) {
+            log.warn("[LLM] 抽取调用失败: {}", e.getMessage());
+            return null;
+        } catch (Exception e) {
+            log.warn("[LLM] 抽取处理失败: {}", e.getMessage());
+            return null;
+        }
+    }
+
     private String extractContent(String body) {
         if (StringUtils.isBlank(body)) {
             return null;

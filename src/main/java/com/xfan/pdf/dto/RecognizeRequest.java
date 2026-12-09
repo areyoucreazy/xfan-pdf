@@ -1,5 +1,7 @@
 package com.xfan.pdf.dto;
 
+import java.util.List;
+
 /**
  * 识别请求参数（对应 multipart 表单里的非文件字段）。
  */
@@ -19,6 +21,13 @@ public class RecognizeRequest {
 
     /** 覆盖配置里的阈值：页面渲染 DPI。 */
     private Integer renderDpi;
+
+    /**
+     * 待核验的字段列表。
+     *
+     * <p>为空就不做核验 —— 核验是可选功能，不该拖慢纯识别场景。</p>
+     */
+    private List<MatchField> matchFields;
 
     public String getPassword() {
         return password;
@@ -58,5 +67,13 @@ public class RecognizeRequest {
 
     public void setRenderDpi(Integer renderDpi) {
         this.renderDpi = renderDpi;
+    }
+
+    public List<MatchField> getMatchFields() {
+        return matchFields;
+    }
+
+    public void setMatchFields(List<MatchField> matchFields) {
+        this.matchFields = matchFields;
     }
 }

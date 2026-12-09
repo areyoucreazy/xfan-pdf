@@ -110,6 +110,43 @@
     border-radius:8px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.22);opacity:0;pointer-events:none;transition:.22s;z-index:99}
   .toast.show{opacity:1;transform:translateY(-4px)}
 
+  /* 核验区（预期值输入 + 结果） */
+  .match-rows{display:flex;flex-direction:column;gap:8px}
+  .match-row{display:flex;gap:8px;align-items:center}
+  .match-row input[type=text]{flex:1;min-width:0}
+  .match-row .fname{flex:0 0 34%}
+  .match-row .fval{flex:1}
+  .match-del{flex:0 0 auto;width:26px;height:26px;border-radius:6px;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink-3);font-size:14px;line-height:1;cursor:pointer;padding:0}
+  .match-del:hover{border-color:var(--err);color:var(--err)}
+  .match-add{margin-top:9px;font-size:12px;padding:5px 11px}
+  .match-hint{font-size:11.5px;color:var(--ink-3);line-height:1.7;margin-top:9px}
+
+  .match-card{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);
+    margin-bottom:10px;overflow:hidden}
+  .match-card > .hd{display:flex;align-items:center;gap:9px;padding:10px 14px;border-bottom:1px solid var(--line-2)}
+  .match-card > .hd .no{font-family:var(--mono);font-size:12px;color:var(--ink-3);min-width:52px}
+  .match-card > .hd .ttl{font-weight:550;font-size:13px;flex:1}
+  .match-card > .bd{padding:12px 14px}
+  .match-verdict{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:550;
+    padding:2px 9px;border-radius:999px;white-space:nowrap}
+  .match-verdict.ok{background:var(--ok-soft);color:var(--ok)}
+  .match-verdict.bad{background:var(--err-soft);color:var(--err)}
+  .match-kv{display:grid;grid-template-columns:76px 1fr;gap:5px 10px;font-size:12.5px;margin-bottom:8px}
+  .match-kv .k{color:var(--ink-3)}
+  .match-kv .v{font-family:var(--mono);word-break:break-word}
+  .match-kv .v.hl{background:var(--warn-soft);padding:1px 4px;border-radius:3px}
+  .match-reason{font-size:12px;color:var(--ink-2);line-height:1.7;padding-top:8px;border-top:1px dashed var(--line-2)}
+  .match-jump{font-size:11.5px;color:var(--accent);cursor:pointer;text-decoration:underline;margin-left:6px}
+  .match-summary{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius);
+    margin-bottom:12px;border:1px solid var(--line);background:var(--panel)}
+  .match-summary.ok{border-color:#bfe5c4;background:var(--ok-soft)}
+  .match-summary.bad{border-color:#f0c4c0;background:var(--err-soft)}
+  .match-summary .big{font-size:15px;font-weight:600}
+  .match-summary.ok .big{color:var(--ok)}
+  .match-summary.bad .big{color:var(--err)}
+  .match-summary .cnt{font-size:12px;color:var(--ink-2)}
+
   .empty{color:var(--ink-3);font-size:13px;text-align:center;padding:56px 20px}
   .empty .big{font-size:15px;color:var(--ink-2);margin-bottom:6px}
 
@@ -175,6 +212,16 @@
             <input type="number" id="renderDpi" placeholder="DPI">
           </div>
 
+          <div class="field">
+            <label>字段核验（留空则不核验）</label>
+            <div class="match-rows" id="matchRows"></div>
+            <button class="btn btn-sm match-add" id="matchAddBtn" type="button">+ 添加字段</button>
+            <div class="match-hint">
+              填「字段名」和「预期值」，识别完会拿 PDF 里的对应内容跟预期值比对。<br>
+              例如：字段名「公司名称」，预期值「北京星尘科技有限公司」。
+            </div>
+          </div>
+
           <button class="btn-primary" id="runBtn">开始识别</button>
           <div class="btn-row">
             <button class="btn btn-sm" id="fulltextBtn" type="button">只取全文</button>
@@ -199,6 +246,7 @@
     <!-- 右：结果 -->
     <div>
       <div id="statsWrap" class="stats hidden"></div>
+      <div id="matchWrap" class="hidden"></div>
       <div class="panel">
         <div class="hd">识别结果 <span id="meta" style="font-weight:400;color:var(--ink-3);font-size:12px"></span></div>
         <div class="bd" id="result">
@@ -270,7 +318,51 @@
       var v = $(k).value.trim();
       if (v !== "") fd.append(k, v);
     });
+
+    // 核验字段：只提交填全了的
+    var fields = collectMatchFields();
+    if (fields.length) {
+      fd.append("matchFields", JSON.stringify(fields));
+    }
     return fd;
+  }
+
+  // ── 核验字段输入行 ────────────────────────────────────────────
+
+  function addMatchRow(name, value){
+    var wrap = document.createElement("div");
+    wrap.className = "match-row";
+    var n = document.createElement("input");
+    n.type = "text"; n.className = "fname"; n.placeholder = "字段名";
+    n.value = name || "";
+    var v = document.createElement("input");
+    v.type = "text"; v.className = "fval"; v.placeholder = "预期值";
+    v.value = value || "";
+    var del = document.createElement("button");
+    del.type = "button"; del.className = "match-del"; del.textContent = "×";
+    del.title = "删除这一行";
+    del.addEventListener("click", function(){ wrap.remove(); });
+    wrap.appendChild(n); wrap.appendChild(v); wrap.appendChild(del);
+    $("matchRows").appendChild(wrap);
+    return wrap;
+  }
+
+  $("matchAddBtn").addEventListener("click", function(){
+    var row = addMatchRow("", "");
+    row.querySelector(".fname").focus();
+  });
+
+  // 默认给一行最常见的「公司名称」
+  addMatchRow("公司名称", "");
+
+  function collectMatchFields(){
+    var out = [];
+    Array.prototype.forEach.call(document.querySelectorAll(".match-row"), function(row){
+      var n = row.querySelector(".fname").value.trim();
+      var v = row.querySelector(".fval").value.trim();
+      if (n && v) out.push({ name: n, expected: v });
+    });
+    return out;
   }
 
   function busy(on, label){
@@ -427,23 +519,86 @@
       var body = p.error
         ? '<div class="err-box">' + esc(p.error) + '</div>'
         : '<pre>' + esc(p.content || "（空）") + '</pre>';
-      return '<div class="page"><div class="hd">'
+      return '<div class="page" id="page-' + p.pageNum + '"><div class="hd">'
         + '<span class="no">第 ' + p.pageNum + ' 页</span>'
         + typeTag(p.pageType) + marks
         + '</div><div class="bd">' + body + '</div></div>';
     }).join("");
   }
 
+  // ── 核验结果 ──────────────────────────────────────────────────
+
+  var MODE_LABEL = {
+    LLM: "大模型抽取比对",
+    TEXT_SEARCH: "全文查找比对",
+    UNKNOWN: "未核验"
+  };
+
+  function renderMatch(d){
+    var results = d.matchResults || [];
+    if (!results.length) {
+      $("matchWrap").classList.add("hidden");
+      $("matchWrap").innerHTML = "";
+      return;
+    }
+    var okCount = results.filter(function(r){ return r.matched; }).length;
+    var passed = okCount === results.length;
+
+    var html = '<div class="match-summary ' + (passed ? "ok" : "bad") + '">'
+      + '<div class="big">' + (passed ? "✓ 核验通过" : "✗ 核验未通过") + '</div>'
+      + '<div class="cnt">' + okCount + " / " + results.length + " 个字段匹配</div>"
+      + '</div>';
+
+    html += results.map(function(r){
+      var verdict = r.matched
+        ? '<span class="match-verdict ok">✓ 匹配</span>'
+        : '<span class="match-verdict bad">✗ 不匹配</span>';
+      var jump = r.pageNumber
+        ? '<span class="match-jump" data-page="' + r.pageNumber + '">定位到第 ' + r.pageNumber + ' 页</span>'
+        : '';
+      var actualRow = r.actual
+        ? '<div class="k">实际值</div><div class="v hl">' + esc(r.actual) + '</div>'
+        : '<div class="k">实际值</div><div class="v">—（未找到）</div>';
+      return '<div class="match-card"><div class="hd">'
+        + '<div class="ttl">' + esc(r.field || "（未命名字段）") + '</div>'
+        + verdict + jump
+        + '</div><div class="bd">'
+        + '<div class="match-kv">'
+        + '<div class="k">预期值</div><div class="v">' + esc(r.expected || "") + '</div>'
+        + actualRow
+        + '<div class="k">判定方式</div><div class="v">' + esc(MODE_LABEL[r.mode] || r.mode || "") + '</div>'
+        + '</div>'
+        + (r.reason ? '<div class="match-reason">' + esc(r.reason) + '</div>' : '')
+        + '</div></div>';
+    }).join("");
+
+    $("matchWrap").innerHTML = html;
+    $("matchWrap").classList.remove("hidden");
+
+    // 「定位到第 N 页」—— 点一下滚到那一页
+    Array.prototype.forEach.call(document.querySelectorAll(".match-jump"), function(el){
+      el.addEventListener("click", function(){
+        var target = $("page-" + el.getAttribute("data-page"));
+        if (target) {
+          target.scrollIntoView({ behavior:"smooth", block:"start" });
+          target.style.outline = "2px solid var(--accent)";
+          setTimeout(function(){ target.style.outline = ""; }, 1600);
+        }
+      });
+    });
+  }
+
   $("runBtn").addEventListener("click", function(){
     var fd = buildForm();
     if (!fd) return;
     streamRequest(fd).then(function(d){
-      renderStats(d); renderPages(d);
+      renderStats(d); renderPages(d); renderMatch(d);
       lastText = d.fullText || "";
       $("copyBtn").disabled = false;
       $("dlBtn").disabled = false;
     }).catch(function(e){
       $("statsWrap").classList.add("hidden");
+      $("matchWrap").classList.add("hidden");
       $("result").innerHTML = '<div class="empty"><div class="big">处理失败</div>' + esc(e.message) + '</div>';
     });
   });
@@ -456,6 +611,7 @@
       $("copyBtn").disabled = false;
       $("dlBtn").disabled = false;
       $("statsWrap").classList.add("hidden");
+      $("matchWrap").classList.add("hidden");
       $("meta").textContent = d.fileName + " · " + d.totalPages + " 页 · " + d.elapsedMs + " ms";
       $("result").innerHTML = '<div class="page"><div class="bd"><pre>' + esc(lastText || "（空）") + '</pre></div></div>';
     }).catch(function(e){

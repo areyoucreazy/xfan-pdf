@@ -52,13 +52,16 @@ public class PdfRecognitionService {
     private final PdfRecognitionProperties properties;
     private final ObjectProvider<OcrService> ocrServiceProvider;
     private final ObjectProvider<LlmService> llmServiceProvider;
+    private final MatchService matchService;
 
     public PdfRecognitionService(PdfRecognitionProperties properties,
                                  ObjectProvider<OcrService> ocrServiceProvider,
-                                 ObjectProvider<LlmService> llmServiceProvider) {
+                                 ObjectProvider<LlmService> llmServiceProvider,
+                                 MatchService matchService) {
         this.properties = properties;
         this.ocrServiceProvider = ocrServiceProvider;
         this.llmServiceProvider = llmServiceProvider;
+        this.matchService = matchService;
     }
 
     /**
@@ -229,6 +232,28 @@ public class PdfRecognitionService {
         response.setOcrUnavailable(ocrBrokenReason != null);
         response.setOcrUnavailableReason(ocrBrokenReason);
         response.setSkippedPages(skippedPages);
+
+        // 字段核验：只在用户填了预期值时才做
+        // 核验失败绝不能影响识别结果 —— 识别好的内容照常返回
+        try {
+            List<com.xfan.pdf.dto.MatchResult> matchResults =
+                    matchService.match(request.getMatchFields(), pages);
+            response.setMatchResults(matchResults);
+            boolean passed = true;
+            for (com.xfan.pdf.dto.MatchResult result : matchResults) {
+                if (!result.isMatched()) {
+                    passed = false;
+                    break;
+                }
+            }
+            response.setMatchPassed(passed);
+            if (!matchResults.isEmpty()) {
+                log.info("[核验] 共 {} 个字段，通过 {}", matchResults.size(), passed);
+            }
+        } catch (Exception e) {
+            log.warn("[核验] 核验过程出错，忽略（识别结果不受影响）: {}", e.getMessage());
+        }
+
         response.setElapsedMs(System.currentTimeMillis() - start);
         log.info("[识别] {} 处理完成，耗时 {} ms，文本页 {} 扫描页 {} 混合页 {} 跳过 {}",
                 fileName, response.getElapsedMs(), textBased, imageBased, mixed, skippedPages);
